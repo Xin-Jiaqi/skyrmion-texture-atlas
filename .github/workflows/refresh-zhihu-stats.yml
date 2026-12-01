@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: refresh-zhihu-stats-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   refresh:
     runs-on: macos-14
@@ -16,13 +20,36 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install zhihu-cli
+      - name: Install and authenticate verified Zhihu CLI
+        id: install
+        env:
+          ZHIHU_ACCESS_SECRET: ${{ secrets.ZHIHU_ACCESS_SECRET }}
         run: |
-          curl -fsSL -o zhihu-cli.tar.gz "https://developer-cdn.zhihu.com/zhihu-cli/releases/stable/cli/0.2.0/zhihu-cli-0.2.0-darwin-arm64.tar.gz"
-          tar -xzf zhihu-cli.tar.gz
-          sudo install -m 0755 zhihu-cli /usr/local/bin/zhihu-cli
-          echo "ZHIHU_CLI=zhihu-cli" >> "$GITHUB_ENV"
-          zhihu-cli me contents --type all --limit 1 > /dev/null
+          set -euo pipefail
+          if [ -z "$ZHIHU_ACCESS_SECRET" ]; then
+            echo "::error::缺少 Secret ZHIHU_ACCESS_SECRET，请在仓库 Settings -> Secrets and variables 添加"
+            exit 1
+          fi
+          MANIFEST="$(curl -fsSL --max-time 30 https://developer-cdn.zhihu.com/zhihu-cli/releases/stable/manifest.json)"
+          ARCH="$(uname -m)"
+          case "$ARCH" in
+            arm64) PLATFORM="darwin-arm64" ;;
+            x86_64) PLATFORM="darwin-amd64" ;;
+            *) echo "不支持的架构：$ARCH"; exit 1 ;;
+          esac
+          URL="$(printf '%s' "$MANIFEST" | python3 -c "import json,sys; print(json.load(sys.stdin)['cli']['artifacts']['$PLATFORM']['url'])")"
+          SHA="$(printf '%s' "$MANIFEST" | python3 -c "import json,sys; print(json.load(sys.stdin)['cli']['artifacts']['$PLATFORM']['sha256'])")"
+          SIZE="$(printf '%s' "$MANIFEST" | python3 -c "import json,sys; print(json.load(sys.stdin)['cli']['artifacts']['$PLATFORM']['size'])")"
+          curl -fsSL --max-time 60 -o "$RUNNER_TEMP/zhihu-cli.tar.gz" "$URL"
+          ACTUAL_SIZE="$(wc -c < "$RUNNER_TEMP/zhihu-cli.tar.gz" | tr -d ' ')"
+          [ "$ACTUAL_SIZE" = "$SIZE" ] || { echo "大小不匹配：$ACTUAL_SIZE != $SIZE"; exit 1; }
+          ACTUAL_SHA="$(shasum -a 256 "$RUNNER_TEMP/zhihu-cli.tar.gz" | awk '{print $1}')"
+          [ "$ACTUAL_SHA" = "$SHA" ] || { echo "SHA-256 不匹配"; exit 1; }
+          tar -xOf "$RUNNER_TEMP/zhihu-cli.tar.gz" zhihu-cli > "$RUNNER_TEMP/zhihu-cli"
+          chmod 755 "$RUNNER_TEMP/zhihu-cli"
+          echo "ZHIHU_CLI=$RUNNER_TEMP/zhihu-cli" >> "$GITHUB_ENV"
+          printf '%s' "$ZHIHU_ACCESS_SECRET" | "$RUNNER_TEMP/zhihu-cli" auth set --secret-stdin
+
       - name: Install dependencies
         run: pip install pyyaml
       - name: Fetch and build
@@ -39,6 +66,7 @@ jobs:
           python3 zhihu-sync/tests/test_build.py
           python3 zhihu-sync/tests/validate_outputs.py --out zhihu-sync/output
       - name: Commit refreshed stats
+        if: github.ref == 'refs/heads/main'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
