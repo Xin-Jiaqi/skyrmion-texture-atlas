@@ -82,3 +82,30 @@ test.describe('atlas', () => {
     await page.screenshot({ path: 'screenshots/mobile-390.png', fullPage: true });
   });
 });
+
+test('published atlas reads only the mapped article and keeps a dated fallback', async ({ page }) => {
+  const origin = 'https://xin-jiaqi.github.io';
+  const url = 'https://zhuanlan.zhihu.com/p/2069027257536999823';
+  const file = require('node:fs').readFileSync('index.html', 'utf8');
+  let snapshot = { generated_at: '2099-01-02T01:00:00Z', items: [
+    { url: 'https://www.zhihu.com/answer/1', likes: 800 },
+    { url, likes: 0, favorites: 23, comments: 4 },
+  ] };
+  await page.route(origin + '/**', route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/skyrmion-texture-atlas/') return route.fulfill({ contentType: 'text/html', body: file });
+    if (path === '/zhihu-sync/output/zhihu-data.json') return route.fulfill({ json: snapshot });
+    return route.abort();
+  });
+  await page.goto(origin + '/skyrmion-texture-atlas/');
+  await expect(page.locator('#zhLiveLike')).toHaveText('0', { timeout: 1800 });
+  await expect(page.locator('#zhLiveFav')).toHaveText('23');
+  await expect(page.locator('#zhLiveCmt')).toHaveText('4');
+  await expect(page.locator('#zhLiveLink')).toHaveAttribute('href', url);
+  await expect(page.locator('.zhihuLiveName')).toContainText('2099-01-02');
+  snapshot.items[1].likes = -1;
+  await page.reload();
+  const backup = JSON.parse(await page.locator('#zhihuStatsFallback').textContent());
+  await expect(page.locator('.zhihuLiveName')).toContainText(backup.updated);
+  await expect(page.locator('#zhLiveLike')).toHaveText(String(backup.items['skyrmion-texture-atlas'].like));
+});

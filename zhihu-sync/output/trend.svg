@@ -1,4 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="520" height="150" role="img" aria-label="知乎数据趋势（历史积累中）">
-  <rect width="520" height="150" fill="#fbfcfe"/>
-  <text x="260.0" y="75.0" fill="#8a93a6" font-family="Verdana,sans-serif" font-size="13" text-anchor="middle">历史积累中：已有 1 个数据点，满 2 天后自动出趋势图</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="150" role="img" aria-label="知乎收藏与点赞趋势">
+  <rect width="520" height="150" rx="14" fill="#fbfcfe" stroke="#e5e9f0"/>
+  <line x1="10" y1="126" x2="506" y2="126" stroke="#dfe4ec" stroke-width="1"/>
+  <polyline points="10.0,88.2 506.0,26.0" fill="none" stroke="#0084ff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <polyline points="10.0,107.1 506.0,93.6" fill="none" stroke="#ff9f1c" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="10.0" cy="88.2" r="2.6" fill="#0084ff"/><circle cx="506.0" cy="26.0" r="2.6" fill="#0084ff"/><circle cx="10.0" cy="107.1" r="2.6" fill="#ff9f1c"/><circle cx="506.0" cy="93.6" r="2.6" fill="#ff9f1c"/>
+  <text x="506" y="16" fill="#8a93a6" font-family="Verdana,sans-serif" font-size="10" text-anchor="end">
+    <tspan fill="#0084ff">●</tspan> 收藏 <tspan fill="#ff9f1c">●</tspan> 点赞
+  </text>
+  <text x="10" y="142" fill="#8a93a6" font-family="Verdana,sans-serif" font-size="10">08/08</text>
+  <text x="506" y="142" fill="#8a93a6" font-family="Verdana,sans-serif" font-size="10" text-anchor="end">12/29</text>
 </svg>

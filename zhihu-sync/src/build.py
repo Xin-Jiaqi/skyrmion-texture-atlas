@@ -13,6 +13,7 @@
 用法:
     python3 src/build.py                       # 用默认映射表与缓存
     python3 src/build.py --mapping PATH --cache PATH
+    python3 src/build.py --homepage PATH  # 读取个人主页的 zhihu-data.json
 
 说明:
     - 只读本地缓存，不调用 CLI，不消耗配额（重新抓取请先跑 fetch_contents.py）；
@@ -384,7 +385,7 @@ def build_readme(data):
         "<!-- 知乎数据回流 · 由 05-data-backflow/src/build.py 自动生成，请勿手改 -->",
         "## 知乎数据回流",
         "",
-        "实时展示本项目配套知乎内容的赞 / 藏 / 评论（数据源：知乎开放平台 Zhihu CLI）。",
+        "下表为带日期的离线快照。[在线图鉴](https://xin-jiaqi.github.io/skyrmion-texture-atlas/)读取个人主页已同步的知乎统计，数据不可用时显示快照。",
         "",
         "![知乎全项目合计](badges/zhihu-total.svg)",
         "",
@@ -533,7 +534,9 @@ def build_changes(data):
         lines.append("")
         return "\n".join(lines)
     d = t.get("delta")
-    if not d or not delta_parts(d):
+    if d is None:
+        lines.append(f"- {data['generated_at'][:10]} · 缺少昨日记录，无法计算日变化")
+    elif not delta_parts(d):
         lines.append(f"- {data['generated_at'][:10]} · 较昨日无变化")
     else:
         parts = delta_parts(d)
@@ -548,9 +551,9 @@ def build_changes(data):
 
 
 def build_weekly(data, points):
-    """周报：最近 7 天 vs 更早基线的总量变化 + 各项目增长排名。
+    """周报：最近 7 天相对上周同日的总量变化 + 各项目增长排名。
 
-    历史不足 8 个点时不输出推测，给出占位说明（不造假数据）。
+    只比较相隔 7 天的两个历史点。
     """
     if len(points) < 2:
         return ("# 知乎数据回流 · 周报\n\n"
@@ -562,12 +565,12 @@ def build_weekly(data, points):
                 - datetime.timedelta(days=7)).strftime("%Y-%m-%d")
     base = None
     for p in reversed(points[:-1]):
-        if p["date"] <= week_ago:
+        if p["date"] == week_ago:
             base = p
             break
     if base is None:
         return ("# 知乎数据回流 · 周报\n\n"
-                f"- 历史数据不足：最早记录 {points[0]['date']}，需要跨满 7 天才能出周报\n")
+                f"- 历史数据不足：缺少 {week_ago} 的对照记录\n")
     lt, bt = last["totals"], base["totals"]
     d = {k: lt.get(k, 0) - bt.get(k, 0)
          for k in ("like_count", "favorite_count", "comment_count")}
@@ -596,14 +599,26 @@ def build_weekly(data, points):
 def main():
     ap = argparse.ArgumentParser(description="知乎数据回流：匹配 + 生成产物")
     ap.add_argument("--mapping", default=DEFAULT_MAPPING, help="映射表 YAML 路径")
-    ap.add_argument("--cache", default=DEFAULT_CACHE, help="me contents 缓存 JSON 路径")
+    inputs = ap.add_mutually_exclusive_group()
+    inputs.add_argument("--cache", default=DEFAULT_CACHE, help="me contents 缓存 JSON 路径")
+    inputs.add_argument("--homepage", help="个人主页 zhihu-data.json 快照")
     ap.add_argument("--out", default=OUTPUT_DIR, help="输出目录")
     ap.add_argument("--history", default=HISTORY, help="历史趋势 JSON 路径")
     args = ap.parse_args()
 
     with open(args.mapping, encoding="utf-8") as f:
         mapping = yaml.safe_load(f)
-    items = load_cache(args.cache)
+    if args.homepage:
+        with open(args.homepage, encoding="utf-8") as f:
+            feed = json.load(f)
+        generated_at = datetime.datetime.fromisoformat(feed["generated_at"]).isoformat()
+        items = [{"Url": row["url"], "Title": row["title"], "CreatedAt": row["created_at"],
+                  "ContentType": row["content_type"], "LikeCount": row["likes"],
+                  "FavoriteCount": row["favorites"], "CommentCount": row["comments"]}
+                 for row in feed["items"]]
+    else:
+        items = load_cache(args.cache)
+        generated_at = datetime.datetime.now().isoformat(timespec="seconds")
 
     matched_all = []
     for entry in mapping["items"]:
@@ -620,12 +635,25 @@ def main():
         matched_all.append({"entry": entry, "contents": hits, "matched": matched,
                             "match_method": method})
 
-    generated_at = datetime.datetime.now().isoformat(timespec="seconds")
     history = load_history(args.history)
-    prev_point = history[-1] if history else None
-    meta = load_meta(os.path.join(ROOT, "data", "fetch_meta.json"))
+    if args.homepage:
+        if history and generated_at[:10] < history[-1]["date"]:
+            sys.exit("主页数据早于当前快照")
+        for match in matched_all:
+            if not match["matched"] or (match["match_method"] == "url" and len(match["contents"]) != 1):
+                sys.exit("主页数据与映射不符")
+            for item in match["contents"]:
+                for key in ("LikeCount", "FavoriteCount", "CommentCount"):
+                    if type(item[key]) is not int or item[key] < 0:
+                        sys.exit("主页统计值无效")
+    yesterday = (datetime.date.fromisoformat(generated_at[:10]) - datetime.timedelta(days=1)).isoformat()
+    prev_point = next((p for p in history if p["date"] == yesterday), None)
+    meta = None if args.homepage else load_meta(os.path.join(ROOT, "data", "fetch_meta.json"))
     data = build_data(matched_all, generated_at, cache_meta=meta,
                       history_points=len(history))
+    if args.homepage:
+        data["source"] = "https://xin-jiaqi.github.io/zhihu-sync/output/zhihu-data.json"
+        data["cache_fetched_at"] = generated_at
     data = compute_delta(prev_point, data)
     points = save_history(args.history, data)
     data["history_points"] = len(points)
