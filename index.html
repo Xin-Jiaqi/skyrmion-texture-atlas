@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>磁性 Skyrmion 家族 · 交互纹理图鉴 · Topological Magnetic Texture Atlas</title>
 <meta name="description" content="面向磁性拓扑纹理学习与科研交流的单页交互可视化工具：13 个二维磁性拓扑纹理预设（Néel / Bloch / antiskyrmion / skyrmionium / meron / bimeron / AFM / FiM），对照 Göbel et al. Phys. Rep. 895 (2021) 论文插图，支持旋转、缩放、参数调节与 PNG 导出。">
@@ -345,12 +346,12 @@ a{text-decoration:none;color:inherit}
     <!-- ===== zhihu-stats:start（由 deploy_atlas.py 注入，可整体删除）===== -->
     <div class="zhihuLive" id="zhihuLive" hidden>
       <div class="zhihuLiveRow">
-        <span class="zhihuLiveName">知乎数据回流 · 实时赞藏</span>
+        <span class="zhihuLiveName">知乎 · 赞藏</span>
         <span class="zhihuLiveStats"><b id="zhLiveLike">&ndash;</b> 赞 · <b id="zhLiveFav">&ndash;</b> 藏 · <b id="zhLiveCmt">&ndash;</b> 评</span>
       </div>
       <a class="zhihuLiveLink" id="zhLiveLink" href="https://www.zhihu.com" target="_blank" rel="noopener">去知乎 ↗</a>
     </div>
-    <script id="zhihuStatsFallback" type="application/json">{"generated_at": "2026-08-08T18:24:24", "updated": "2026-08-08", "history": [{"date": "2026-08-08", "like": 7, "favorite": 14}], "items": {"skyrmion-texture-atlas": {"title": "磁性 Skyrmion 家族 · 交互纹理图鉴", "url": "https://zhuanlan.zhihu.com/p/2069027257536999823", "like": 7, "favorite": 14, "comment": 0}}}</script>
+    <script id="zhihuStatsFallback" type="application/json">{"generated_at": "2026-12-29T04:06:08.290678+00:00", "updated": "2026-12-29", "history": [{"date": "2026-08-08", "like": 7, "favorite": 14}, {"date": "2026-12-29", "like": 12, "favorite": 37}], "items": {"skyrmion-texture-atlas": {"title": "磁性 Skyrmion 家族 · 交互纹理图鉴", "url": "https://zhuanlan.zhihu.com/p/2069027257536999823", "like": 12, "favorite": 37, "comment": 0}}}</script>
     <!-- ===== zhihu-stats:end ===== -->
 
   </aside>
@@ -691,13 +692,40 @@ document.addEventListener('click',e=>{const el=e.target.closest('[data-term]'); 
 window.addEventListener('resize',render); const __qs=new URLSearchParams(location.search); const __preset=__qs.get('preset'); if(__preset&&TEXTURES[__preset]) $('preset').value=__preset; applyPreset($('preset').value||'neel_out',true);
 
 // ===== zhihu-stats:start（由 deploy_atlas.py 注入，可整体删除）=====
-function renderZhihuStats(d){const s=d&&d.items&&d.items['skyrmion-texture-atlas'];if(!s)return;
-document.getElementById('zhLiveLike').textContent=s.like;
-document.getElementById('zhLiveFav').textContent=s.favorite;
-document.getElementById('zhLiveCmt').textContent=s.comment;
-document.getElementById('zhLiveLink').href=s.url;
-document.getElementById('zhihuLive').hidden=false;}
-fetch('zhihu-stats.json').then(r=>{if(!r.ok)throw new Error('no stats');return r.json()}).then(renderZhihuStats).catch(()=>{try{renderZhihuStats(JSON.parse(document.getElementById('zhihuStatsFallback').textContent))}catch(e){}});
+async function loadZhihuStats() {
+  const fallback = JSON.parse(document.getElementById('zhihuStatsFallback').textContent);
+  const article = fallback.items['skyrmion-texture-atlas'].url;
+  function show(date, likes, favorites, comments) {
+    if (![likes, favorites, comments].every(n => Number.isSafeInteger(n) && n >= 0)) return;
+    document.querySelector('.zhihuLiveName').textContent = '知乎 · ' + date;
+    document.getElementById('zhLiveLike').textContent = likes;
+    document.getElementById('zhLiveFav').textContent = favorites;
+    document.getElementById('zhLiveCmt').textContent = comments;
+    document.getElementById('zhLiveLink').href = article;
+    document.getElementById('zhihuLive').hidden = false;
+  }
+  const saved = fallback.items['skyrmion-texture-atlas'];
+  show(fallback.updated, saved.like, saved.favorite, saved.comment);
+  if (location.protocol === 'file:') return;
+  try {
+    const published = location.origin === 'https://xin-jiaqi.github.io';
+    const response = await fetch(published ? '/zhihu-sync/output/zhihu-data.json' : 'zhihu-stats.json');
+    if (!response.ok) return;
+    const data = await response.json();
+    const date = (data.generated_at || data.updated || '').slice(0, 10);
+    if (!/^\d{4}-\d\d-\d\d$/.test(date) || date < fallback.updated || !Number.isFinite(Date.parse(date))) return;
+    if (published) {
+      const item = data.items.find(row => row.url === article);
+      if (item) show(date, item.likes, item.favorites, item.comments);
+    } else {
+      const item = data.items['skyrmion-texture-atlas'];
+      if (item?.url === article) show(date, item.like, item.favorite, item.comment);
+    }
+  } catch {
+    // Keep the dated local snapshot if the feed is unavailable.
+  }
+}
+loadZhihuStats();
 // ===== zhihu-stats:end =====
 })();
 </script>

@@ -1,80 +1,38 @@
-name: Refresh Zhihu Stats
+name: Check Zhihu statistics
 
 on:
   workflow_dispatch:
   schedule:
     - cron: "30 2 * * *"
+  pull_request:
+    paths:
+      - ".github/workflows/refresh-zhihu-stats.yml"
+      - "zhihu-sync/**"
+      - "zhihu-stats.json"
 
 permissions:
-  contents: write
-
-concurrency:
-  group: refresh-zhihu-stats-${{ github.ref }}
-  cancel-in-progress: false
+  contents: read
 
 jobs:
-  refresh:
-    runs-on: macos-14
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"
-      - name: Install and authenticate verified Zhihu CLI
-        id: install
-        env:
-          ZHIHU_ACCESS_SECRET: ${{ secrets.ZHIHU_ACCESS_SECRET }}
+      - run: python -m pip install 'PyYAML>=6,<7'
+      - name: Check the bundled snapshot
         run: |
-          set -euo pipefail
-          if [ -z "$ZHIHU_ACCESS_SECRET" ]; then
-            echo "::error::缺少 Secret ZHIHU_ACCESS_SECRET，请在仓库 Settings -> Secrets and variables 添加"
-            exit 1
-          fi
-          MANIFEST="$(curl -fsSL --max-time 30 https://developer-cdn.zhihu.com/zhihu-cli/releases/stable/manifest.json)"
-          ARCH="$(uname -m)"
-          case "$ARCH" in
-            arm64) PLATFORM="darwin-arm64" ;;
-            x86_64) PLATFORM="darwin-amd64" ;;
-            *) echo "不支持的架构：$ARCH"; exit 1 ;;
-          esac
-          URL="$(printf '%s' "$MANIFEST" | python3 -c "import json,sys; print(json.load(sys.stdin)['cli']['artifacts']['$PLATFORM']['url'])")"
-          SHA="$(printf '%s' "$MANIFEST" | python3 -c "import json,sys; print(json.load(sys.stdin)['cli']['artifacts']['$PLATFORM']['sha256'])")"
-          SIZE="$(printf '%s' "$MANIFEST" | python3 -c "import json,sys; print(json.load(sys.stdin)['cli']['artifacts']['$PLATFORM']['size'])")"
-          curl -fsSL --max-time 60 -o "$RUNNER_TEMP/zhihu-cli.tar.gz" "$URL"
-          ACTUAL_SIZE="$(wc -c < "$RUNNER_TEMP/zhihu-cli.tar.gz" | tr -d ' ')"
-          [ "$ACTUAL_SIZE" = "$SIZE" ] || { echo "大小不匹配：$ACTUAL_SIZE != $SIZE"; exit 1; }
-          ACTUAL_SHA="$(shasum -a 256 "$RUNNER_TEMP/zhihu-cli.tar.gz" | awk '{print $1}')"
-          [ "$ACTUAL_SHA" = "$SHA" ] || { echo "SHA-256 不匹配"; exit 1; }
-          tar -xOf "$RUNNER_TEMP/zhihu-cli.tar.gz" zhihu-cli > "$RUNNER_TEMP/zhihu-cli"
-          chmod 755 "$RUNNER_TEMP/zhihu-cli"
-          echo "ZHIHU_CLI=$RUNNER_TEMP/zhihu-cli" >> "$GITHUB_ENV"
-          printf '%s' "$ZHIHU_ACCESS_SECRET" | "$RUNNER_TEMP/zhihu-cli" auth set --secret-stdin
-
-      - name: Install dependencies
-        run: pip install pyyaml
-      - name: Fetch and build
-        env:
-          ZHIHU_ACCESS_SECRET: ${{ secrets.ZHIHU_ACCESS_SECRET }}
+          python zhihu-sync/tests/test_build.py
+          python zhihu-sync/tests/validate_outputs.py --out zhihu-sync/output
+          cmp zhihu-stats.json zhihu-sync/output/zhihu-stats.json
+      - name: Verify the public feed used by the published atlas
+        if: github.event_name != 'pull_request'
         run: |
-          python3 zhihu-sync/src/fetch_contents.py --force
-          python3 zhihu-sync/src/build.py --mapping zhihu-sync/config/mappings.yaml --cache zhihu-sync/data/contents.json --out zhihu-sync/output --history zhihu-sync/output/history.json
-          cp zhihu-sync/output/zhihu-stats.json zhihu-stats.json
-          cp zhihu-sync/output/trend.svg trend.svg
-          cp zhihu-sync/output/badges/*.svg badges/
-      - name: Run tests and validate
-        run: |
-          python3 zhihu-sync/tests/test_build.py
-          python3 zhihu-sync/tests/validate_outputs.py --out zhihu-sync/output
-      - name: Commit refreshed stats
-        if: github.ref == 'refs/heads/main'
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add zhihu-stats.json trend.svg badges/ zhihu-sync/output
-          if git diff --cached --quiet; then
-            echo "无数据变化，跳过提交"
-          else
-            MSG="$(sed -n '3p' zhihu-sync/output/CHANGES.md | sed 's/^[ *-]*//')"
-            git commit -m "chore: refresh zhihu stats — ${MSG:-更新数据}"
-            git push
-          fi
+          curl -fsS --retry 2 --max-time 30 https://xin-jiaqi.github.io/zhihu-sync/output/zhihu-data.json -o "$RUNNER_TEMP/feed.json"
+          python zhihu-sync/src/build.py --homepage "$RUNNER_TEMP/feed.json"
+          python zhihu-sync/tests/validate_outputs.py --out zhihu-sync/output

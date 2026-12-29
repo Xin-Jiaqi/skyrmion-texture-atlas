@@ -270,6 +270,10 @@ class TestWeekly(unittest.TestCase):
         md = build.build_weekly({}, [{"date": "2026-08-08", "totals": {}}])
         self.assertIn("历史数据不足", md)
 
+    def test_missing_weekly_baseline(self):
+        points = self._points(20)
+        self.assertIn("历史数据不足", build.build_weekly({}, [points[0], points[-1]]))
+
     def test_weekly_delta_and_growth(self):
         md = build.build_weekly({}, self._points(8))
         self.assertIn("统计区间：2026-07-25", md)
